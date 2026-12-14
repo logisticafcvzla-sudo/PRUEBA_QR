@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Prueba Supabase</title>
+  <!-- Cargar la librería de Supabase -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    body { font-family: Arial; max-width: 400px; margin: 50px auto; padding: 20px; }
+    input, button { width: 100%; padding: 10px; margin: 5px 0; box-sizing: border-box; }
+    button { background: #6C1605; color: white; border: none; cursor: pointer; }
+    #mensaje { margin-top: 15px; padding: 10px; border-radius: 4px; }
+    .exito { background: #d4edda; color: #155724; }
+    .error { background: #f8d7da; color: #721c24; }
+  </style>
+</head>
+<body>
+  <h2>Prueba de Conteo</h2>
+  
+  <label>Folio de Tarjeta</label>
+  <input type="text" id="folio" value="NUM-00001" readonly>
+  
+  <label>Código de Artículo</label>
+  <input type="text" id="codigo" value="AO-0001" readonly>
+  
+  <label>Descripción</label>
+  <input type="text" id="descripcion" value="ABRILLANTADOR OPTICO (CBS-X)" readonly>
+  
+  <label>Cantidad Contada</label>
+  <input type="number" id="cantidad" value="10" placeholder="Ingresa la cantidad">
+  
+  <label>Nombre del Contador</label>
+  <input type="text" id="contador" value="Juan Pérez" placeholder="Tu nombre">
+  
+  <button onclick="enviarConteo()">Enviar Conteo</button>
+  
+  <div id="mensaje"></div>
+
+  <script>
+    // ⚠️ REEMPLAZA ESTOS DOS VALORES CON LOS TUYOS
+    const SUPABASE_URL = 'https://niuevcyeurugvvoyhqoi.supabase.co';
+    const SUPABASE_KEY = 'sb_publishable_Op3VMNfJdDzNf8Faxw3A_g_scH7ysNy';
+
+    // Inicializar el cliente de Supabase
+    const { createClient } = supabase;
+    const supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+    async function enviarConteo() {
+      const folio = document.getElementById('folio').value;
+      const codigo = document.getElementById('codigo').value;
+      const descripcion = document.getElementById('descripcion').value;
+      const cantidad = parseInt(document.getElementById('cantidad').value);
+      const contador = document.getElementById('contador').value;
+      const divMensaje = document.getElementById('mensaje');
+
+      // Validación básica
+      if (!cantidad || cantidad <= 0) {
+        divMensaje.className = 'error';
+        divMensaje.textContent = 'La cantidad debe ser mayor a 0';
+        return;
+      }
+
+      // Enviar a Supabase
+      const { data, error } = await supabaseClient
+        .from('conteos')
+        .insert([
+          {
+            folio: folio,
+            codigo_articulo: codigo,
+            descripcion: descripcion,
+            cantidad: cantidad,
+            contador: contador
+          }
+        ]);
+
+      if (error) {
+        divMensaje.className = 'error';
+        divMensaje.textContent = 'Error: ' + error.message;
+        console.error(error);
+      } else {
+        divMensaje.className = 'exito';
+        divMensaje.textContent = '✅ Conteo enviado correctamente. Revisa tu tabla en Supabase.';
+        // Limpiar cantidad para el siguiente conteo
+        document.getElementById('cantidad').value = '';
+      }
+    }
+  </script>
+</body>
+</html>
