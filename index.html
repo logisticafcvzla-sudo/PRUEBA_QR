@@ -1,67 +1,153 @@
 <!DOCTYPE html>
-<html>
+<html lang="es">
 <head>
   <meta charset="UTF-8">
-  <title>Prueba Supabase</title>
-  <!-- Cargar la librería de Supabase -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Prueba Conteo QR + Supabase</title>
+  <!-- Cargar las librerías de Supabase y escáner QR -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
   <style>
-    body { font-family: Arial; max-width: 400px; margin: 50px auto; padding: 20px; }
-    input, button { width: 100%; padding: 10px; margin: 5px 0; box-sizing: border-box; }
-    button { background: #6C1605; color: white; border: none; cursor: pointer; }
+    body { font-family: Arial, sans-serif; max-width: 420px; margin: 24px auto; padding: 16px; }
+    label { display: block; margin-top: 8px; font-weight: bold; font-size: 14px; }
+    input, button { width: 100%; padding: 10px; margin: 4px 0; box-sizing: border-box; font-size: 15px; }
+    button { background: #6C1605; color: white; border: none; border-radius: 4px; cursor: pointer; }
+    button.secundario { background: #333; }
+    #reader { width: 100%; margin: 10px 0; border-radius: 6px; overflow: hidden; }
     #mensaje { margin-top: 15px; padding: 10px; border-radius: 4px; }
     .exito { background: #d4edda; color: #155724; }
     .error { background: #f8d7da; color: #721c24; }
+    .info { background: #e2e3e5; color: #383d41; }
   </style>
 </head>
 <body>
-  <h2>Prueba de Conteo</h2>
-  
+  <h2>Prueba de Conteo QR</h2>
+
+  <button type="button" onclick="iniciarCamara()">📷 Activar Cámara QR</button>
+  <button type="button" class="secundario" onclick="detenerCamara()">⏹ Detener Cámara</button>
+  <div id="reader"></div>
+
+  <label>Último QR leído</label>
+  <input type="text" id="qr_crudo" readonly placeholder="Sin lectura todavía">
+
   <label>Folio de Tarjeta</label>
-  <input type="text" id="folio" value="NUM-00001" readonly>
-  
+  <input type="text" id="folio" value="NUM-00001">
+
   <label>Código de Artículo</label>
-  <input type="text" id="codigo" value="AO-0001" readonly>
-  
+  <input type="text" id="codigo" value="AO-0001">
+
   <label>Descripción</label>
-  <input type="text" id="descripcion" value="ABRILLANTADOR OPTICO (CBS-X)" readonly>
-  
+  <input type="text" id="descripcion" value="ABRILLANTADOR OPTICO (CBS-X)">
+
   <label>Cantidad Contada</label>
   <input type="number" id="cantidad" value="10" placeholder="Ingresa la cantidad">
-  
+
   <label>Nombre del Contador</label>
   <input type="text" id="contador" value="Juan Pérez" placeholder="Tu nombre">
-  
-  <button onclick="enviarConteo()">Enviar Conteo</button>
-  
+
+  <button type="button" onclick="enviarConteo()">Enviar Conteo</button>
+
   <div id="mensaje"></div>
 
   <script>
-    // ⚠️ REEMPLAZA ESTOS DOS VALORES CON LOS TUYOS
     const SUPABASE_URL = 'https://niuevcyeurugvvoyhqoi.supabase.co';
     const SUPABASE_KEY = 'sb_publishable_Op3VMNfJdDzNf8Faxw3A_g_scH7ysNy';
 
-    // Inicializar el cliente de Supabase
     const { createClient } = supabase;
     const supabaseClient = createClient(SUPABASE_URL, SUPABASE_KEY);
 
-    async function enviarConteo() {
-      const folio = document.getElementById('folio').value;
-      const codigo = document.getElementById('codigo').value;
-      const descripcion = document.getElementById('descripcion').value;
-      const cantidad = parseInt(document.getElementById('cantidad').value);
-      const contador = document.getElementById('contador').value;
-      const divMensaje = document.getElementById('mensaje');
+    let html5QrCode = null;
+    let ultimoQr = '';
+    let ultimoTiempo = 0;
 
-      // Validación básica
-      if (!cantidad || cantidad <= 0) {
-        divMensaje.className = 'error';
-        divMensaje.textContent = 'La cantidad debe ser mayor a 0';
+    function mostrarMensaje(tipo, texto) {
+      const divMensaje = document.getElementById('mensaje');
+      divMensaje.className = tipo;
+      divMensaje.textContent = texto;
+    }
+
+    function aplicarDatosQR(texto) {
+      const limpio = texto.trim();
+      document.getElementById('qr_crudo').value = limpio;
+
+      if (limpio.includes('|')) {
+        const partes = limpio.split('|').map(p => p.trim());
+        if (partes[0]) document.getElementById('folio').value = partes[0];
+        if (partes[1]) document.getElementById('codigo').value = partes[1];
+        if (partes[2]) document.getElementById('descripcion').value = partes[2];
         return;
       }
 
-      // Enviar a Supabase
-      const { data, error } = await supabaseClient
+      if (limpio.startsWith('{')) {
+        try {
+          const datos = JSON.parse(limpio);
+          if (datos.folio) document.getElementById('folio').value = datos.folio;
+          if (datos.codigo || datos.codigo_articulo) {
+            document.getElementById('codigo').value = datos.codigo || datos.codigo_articulo;
+          }
+          if (datos.descripcion) document.getElementById('descripcion').value = datos.descripcion;
+          return;
+        } catch (_) {}
+      }
+
+      document.getElementById('codigo').value = limpio;
+    }
+
+    async function iniciarCamara() {
+      if (!html5QrCode) {
+        html5QrCode = new Html5Qrcode("reader");
+      }
+
+      try {
+        await html5QrCode.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 240, height: 240 } },
+          (decodedText) => {
+            const ahora = Date.now();
+            if (decodedText === ultimoQr && (ahora - ultimoTiempo) < 1500) {
+              return;
+            }
+            ultimoQr = decodedText;
+            ultimoTiempo = ahora;
+
+            aplicarDatosQR(decodedText);
+            if (navigator.vibrate) navigator.vibrate(120);
+            mostrarMensaje('info', 'QR leído: ' + decodedText);
+            document.getElementById('cantidad').focus();
+          },
+          () => {}
+        );
+      } catch (err) {
+        mostrarMensaje('error', 'No se pudo iniciar la cámara. Revisa permisos y que estés en HTTPS: ' + err);
+      }
+    }
+
+    async function detenerCamara() {
+      if (html5QrCode && html5QrCode.isScanning) {
+        await html5QrCode.stop();
+        mostrarMensaje('info', 'Cámara detenida.');
+      }
+    }
+
+    async function enviarConteo() {
+      const folio = document.getElementById('folio').value.trim();
+      const codigo = document.getElementById('codigo').value.trim();
+      const descripcion = document.getElementById('descripcion').value.trim();
+      const cantidad = parseInt(document.getElementById('cantidad').value, 10);
+      const contador = document.getElementById('contador').value.trim();
+
+      if (!codigo) {
+        mostrarMensaje('error', 'El código de artículo es obligatorio');
+        return;
+      }
+
+      if (!cantidad || cantidad <= 0) {
+        mostrarMensaje('error', 'La cantidad debe ser mayor a 0');
+        return;
+      }
+
+      // ⚠️ Si en tu tabla de Supabase usaste "contenidos" o "código_artículo", ajústalo aquí
+      const { error } = await supabaseClient
         .from('conteos')
         .insert([
           {
@@ -74,13 +160,10 @@
         ]);
 
       if (error) {
-        divMensaje.className = 'error';
-        divMensaje.textContent = 'Error: ' + error.message;
+        mostrarMensaje('error', 'Error: ' + error.message);
         console.error(error);
       } else {
-        divMensaje.className = 'exito';
-        divMensaje.textContent = '✅ Conteo enviado correctamente. Revisa tu tabla en Supabase.';
-        // Limpiar cantidad para el siguiente conteo
+        mostrarMensaje('exito', '✅ Conteo enviado correctamente. Revisa tu tabla en Supabase.');
         document.getElementById('cantidad').value = '';
       }
     }
